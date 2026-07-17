@@ -134,8 +134,24 @@ Each file entry has a header whose size depends on the path length format:
 
 ### 3. Payload Data and Compression
 
-*   **PRS Compression**: If a file's `compressed size` is strictly less than its `uncompressed size`, the payload data starting at `offset` is compressed using the proprietary Eighting PRS algorithm. Otherwise, the payload is raw/uncompressed.
-*   **Alignment**: Every file payload is padded with zero bytes (`0x00`) so that its starting offset in the file aligns to a **16-byte boundary**.
+*   **Payload Boundary Alignment**: Every file payload is padded with zero bytes (`0x00`) so that its starting offset in the FPK file aligns to a **16-byte boundary**.
+*   **Compression Detection**: If a file's `compressed size` is strictly less than its `uncompressed size` in the file header, the payload is compressed. Otherwise, the payload is stored as raw/uncompressed bytes.
+
+#### Eighting PRS Compression Details
+
+The compression method used inside FPK files is **PRS Compression**, a lossless dictionary-based algorithm derived from the classic **LZ77** sliding-window algorithm. It uses a stream of control/flag bits (consumed from MSB to LSB) to guide the decompressor:
+
+1.  **Literal Byte (Flag bit `1`)**: Read $1$ raw byte from the input stream and write it directly to the output.
+2.  **Short Match (Flag bits `0` then `0`)**: Copies a short sequence of already-decompressed bytes:
+    *   **Length**: $2$ to $5$ bytes (encoded in $2$ flag bits as `bits(2) + 2`).
+    *   **Offset**: $-256$ to $-1$ bytes relative to the current position (encoded in $1$ stream byte as `byte_val - 256`).
+3.  **Long Match (Flag bits `0` then `1`)**: Copies a sequence of bytes from up to 8192 bytes back:
+    *   Reads a 16-bit word `v` (`(b1 << 8) | b2`).
+    *   **Offset**: Computed from the upper 13 bits of `v` as `(v >> 3) - 65536` (relative to the current position).
+    *   **Length**:
+        *   If the lower 3 bits of `v` (`v & 0x07`) are non-zero: The length is `(v & 0x07) + 2` (range: $3$ to $9$ bytes).
+        *   If the lower 3 bits are zero: Reads an additional byte from the stream, and the length is `size_byte + 1` (allowing lengths up to $256$ bytes).
+
 
 ## How It Works
 
